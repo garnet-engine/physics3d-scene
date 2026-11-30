@@ -1,0 +1,9 @@
+name: garnet-physics3d-scene
+version: 0.1.0
+crystal: ">= 1.19.1"
+license: MIT
+dependencies:
+  garnet-physics3d:
+    path: ../physics3d
+  garnet-scene:
+    path: ../scene

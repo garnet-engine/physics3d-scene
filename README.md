@@ -1,0 +1,94 @@
+# Garnet Physics 3D Scene
+
+ECS integration for [garnet-physics3d](../physics3d). It mirrors the 2D
+[garnet-physics-scene](../physics-scene) plugin.
+
+```crystal
+require "garnet-physics3d-scene"
+
+alias P = Garnet::Physics3D
+alias S = P::Scene
+alias V = P::Vector
+
+world = Garnet::World.new(fixed_seconds: 1_f32 / 60)
+world.add_plugin(S::Plugin.new(units_per_meter: 1))
+
+ball = world.spawn(
+  S::BodyDescription.new(:dynamic, V.new(0_f32, 3_f32, 0_f32),
+    [P::ColliderPart.new(:sphere, V.new(0.5_f32, 0_f32, 0_f32))]),
+  model_drawables)
+
+world.schedule.add(:update, name: "game.landing") do |w, _|
+  w.events(S::ContactBegan) { |hit| thud if hit.involves?(ball) }
+end
+```
+
+## What the plugin does
+
+| Piece | Behaviour |
+| --- | --- |
+| `BodyDescription` added | Creates a body (observer) and adds a `BodyBinding` the plugin owns. |
+| `BodyDescription` replaced with a different value | Recreates the body on the next fixed step. |
+| `BodyDescription` removed or entity destroyed | Removes the body. |
+| `BodyBinding` added by the game | Borrows an existing body; the game keeps ownership. |
+| `KinematicTarget` | Submits a parent-local translation in scene units before each step. Pass an orientation as its second argument to drive the full pose; without one the solver keeps controlling the body's rotation. |
+| `Teleport`, `SetVelocity` | One-shot commands in parent-local scene units, applied when added (or at the next step if the body doesn't exist yet), then removed. |
+| `Space` on an entity | Its subtree simulates in a separate world (per room or level); inactive spaces are not stepped. |
+| `"physics3d.step"` system, `FixedUpdate` | Applies targets, steps once, writes poses, emits events. |
+| `Physics3D::World` resource | `world.resource(P::World)` for raycasts, spherecasts and character movement. |
+
+Each bound entity receives `Garnet::Scene::Components::Pose3D`. Local 3D
+composition is `Pose3D * Transform3D`, so the game's `Transform3D` is a
+visual offset from the simulated body and is never overwritten. Poses are
+parent-local scene units: keep physics entities under a stationary parent or
+at the root.
+
+`Teleport` moves the body in place with `Physics3D::World#teleport`, for owned
+and borrowed bodies alike: the handle, rotation and velocity are kept.
+
+After each fixed step the plugin emits `ContactBegan`, `ContactEnded`
+(`first`, `second`, `contact`) and `TriggerEntered`, `TriggerExited`
+(`sensor`, `visitor`, `contact`). Endpoints are `Entity?`; unbound bodies are
+`nil`. Use `plugin.entity?(hit.body)` to map query hits to entities.
+
+## Several worlds
+
+Rooms or levels that reuse the same coordinates need separate collision. Put
+a `Space` on each subtree root:
+
+```crystal
+room = world.spawn(S::Space.new)              # or Space.new(gravity: ..., active: false)
+world.spawn(wall_description, parent: room)     # created in the room's world
+plugin.physics(room)                            # that world, for queries
+room.mut(S::Space).active = false          # park it: not stepped
+```
+
+Each space's world is created on first use with the plugin's timestep and
+gravity (or the space's own `gravity`). `"physics3d.step"` advances the default world
+and every active space, writes poses and emits events from all of them.
+Bodies don't move between spaces: add the `Space` before or with the
+subtree's bodies, and replace a description to recreate a body after
+reparenting. Removing the `Space` or destroying its root removes its bodies
+and closes the world.
+
+A `Space` was chosen over collision layers: layers would keep every room in
+one broadphase, spend a 32-bit category budget, and need masks threaded
+through every raycast and character move, while a separate world isolates a
+room completely and costs nothing while parked.
+
+Without an argument the plugin creates a world with the schedule's fixed step
+and `gravity:` and closes it with the plugin. Pass an existing world to
+borrow it; its timestep must equal the schedule's.
+
+## Earlier APIs
+
+`Simulation` (one container, explicit `update`/`bind`) and
+`Scene.sync(container, world_or_frame)` still work. Both now write `Pose3D`
+instead of overwriting `Transform3D`; read `node[Pose3D]` where code used to
+read the generated `Transform3D`. A `Simulation` also exposes `impacts`: the
+last update's contacts for bodies given a `World#impact_threshold`, with their
+`first` and `second` entities. Contact points and normals stay in physics
+meters.
+
+After `Simulation#close` (see `closed?`), `update` and `bind` raise
+`Physics3D::Error` (a `Garnet::Error`) rather than `ArgumentError`.
