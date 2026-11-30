@@ -4,6 +4,8 @@ crystal: ">= 1.19.1"
 license: MIT
 dependencies:
   garnet-physics3d:
-    path: ../physics3d
+    github: garnet-engine/physics3d
+    branch: main
   garnet-scene:
-    path: ../scene
+    github: garnet-engine/scene
+    branch: main
