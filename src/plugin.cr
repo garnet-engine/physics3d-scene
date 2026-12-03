@@ -77,30 +77,45 @@ module Garnet::Physics3D::Scene
   class Plugin
     include Garnet::Plugin
 
+    # Whether `#step` advances the worlds (see `#initialize`).
+    getter? simulate : Bool
+
     # Conversion from meters to scene units.
     getter units_per_meter : Float32
     @physics : World?
     @owns_physics : Bool
     @gravity : Vector
     @order : Int32
+    @simulate : Bool
     @entities = {} of Body => Garnet::Entity
     @bodies = Hash(Garnet::Entity, Body).new.compare_by_identity
     @owned = {} of Body => BodyDescription
     @retired = {} of Body => Garnet::Entity
     @spaces = Hash(Garnet::Entity, World).new.compare_by_identity
     @body_worlds = {} of Body => World
+    @obstacles : Obstacles?
 
     # Uses *physics* when given (borrowed; the caller closes it), otherwise
     # creates a world with the schedule's fixed step and *gravity*, closed with
     # the plugin. *order* positions the step among other fixed-update systems.
+    #
+    # With *simulate* false the plugin keeps bodies in step with their
+    # entities but never advances the worlds or writes poses, for previews of
+    # authored scenes that queries and footprints still see.
     def initialize(physics : World? = nil, *, units_per_meter : Number = 1_f32, @gravity : Vector = World::DEFAULT_GRAVITY,
-                   @order : Int32 = 0)
+                   @order : Int32 = 0, @simulate : Bool = true)
       @physics = physics
       @owns_physics = physics.nil?
       @units_per_meter = units_per_meter.to_f32
       unless @units_per_meter.finite? && @units_per_meter > 0
         raise ArgumentError.new("Scene units per meter must be positive and finite")
       end
+    end
+
+    # The `Garnet::Scene::Obstacles3D` the plugin installs, so
+    # `Scene::CollisionWorld3D` movement queries use the physics colliders.
+    def obstacles : Obstacles
+      @obstacles ||= Obstacles.new(self)
     end
 
     # The simulated world. Raises `Error` before the plugin is built.
@@ -152,6 +167,7 @@ module Garnet::Physics3D::Scene
         raise Error.new("Schedule and physics timesteps must match")
       end
       world.add_resource(physics)
+      world.add_resource(obstacles.as(Garnet::Scene::Obstacles3D))
       world.on_add(BodyDescription) { |entity, description| create(entity, description) }
       world.on_remove(BodyDescription) { |entity, _| release_description(world, entity) }
       world.on_add(BodyBinding) { |entity, binding| attach(entity, binding.body) }
@@ -162,6 +178,7 @@ module Garnet::Physics3D::Scene
       world.on_add(Teleport) { |entity, _| apply_commands(world, entity) }
       world.on_add(SetVelocity) { |entity, _| apply_commands(world, entity) }
       world.schedule.add(:fixed_update, @order, name: "physics3d.step") { |w, _| step(w) }
+      install_colliders(world)
     end
 
     # Runs one fixed step: reconcile changed components, apply kinematic
@@ -178,8 +195,12 @@ module Garnet::Physics3D::Scene
           attach(entity, binding.body)
         end
       end
+      sync_colliders(world)
+      return unless @simulate
       world.query(BodyBinding, has: {Teleport}) { |entity, _| apply_commands(world, entity) }
       world.query(BodyBinding, has: {SetVelocity}, without: {Teleport}) { |entity, _| apply_commands(world, entity) }
+      world.query(Collider, has: {Teleport}) { |entity, _| apply_commands(world, entity) }
+      world.query(Collider, has: {SetVelocity}, without: {Teleport}) { |entity, _| apply_commands(world, entity) }
       scale = 1_f32 / @units_per_meter
       world.query(BodyBinding, KinematicTarget) do |_, binding, target|
         if (owner = @body_worlds[binding.body]?) && owner.includes?(binding.body)
@@ -198,6 +219,7 @@ module Garnet::Physics3D::Scene
         next unless owner && owner.includes?(binding.body)
         pose.value = Scene.local_pose(owner.pose(binding.body), @units_per_meter)
       end
+      write_collider_poses
       stepped.each { |simulated| emit_transitions(world, simulated) }
       @retired.clear
     end
@@ -224,6 +246,8 @@ module Garnet::Physics3D::Scene
     end
 
     def close(world : Garnet::World) : Nil
+      close_colliders
+      world.remove_resource(Garnet::Scene::Obstacles3D) if world.resource?(Garnet::Scene::Obstacles3D).same?(@obstacles)
       @spaces.each_value { |space| space.close unless space.closed? }
       @spaces.clear
       @body_worlds.clear
@@ -243,6 +267,9 @@ module Garnet::Physics3D::Scene
     # has a body.
     private def apply_commands(world : Garnet::World, entity : Garnet::Entity) : Nil
       return if entity.dead?
+      if state = @colliders[entity]?
+        return collider_commands(world, entity, state)
+      end
       return unless (body = @bodies[entity]?) && (physics = @body_worlds[body]?) && physics.includes?(body)
       scale = 1_f32 / @units_per_meter
       if teleport = entity[Teleport]?

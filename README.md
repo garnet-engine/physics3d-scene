@@ -36,6 +36,8 @@ end
 | `Space` on an entity | Its subtree simulates in a separate world (per room or level); inactive spaces are not stepped. |
 | `"physics3d.step"` system, `FixedUpdate` | Applies targets, steps once, writes poses, emits events. |
 | `Physics3D::World` resource | `world.resource(P::World)` for raycasts, spherecasts and character movement. |
+| `Collider` (with optional `RigidBody`) | A body that follows the entity; see "Colliders on entities". |
+| `"physics3d.colliders"` system, `Update` order -1000 | Moves static and kinematic collider bodies to their entities and rebuilds changed ones. |
 
 Each bound entity receives `Garnet::Scene::Components::Pose3D`. Local 3D
 composition is `Pose3D * Transform3D`, so the game's `Transform3D` is a
@@ -50,6 +52,50 @@ After each fixed step the plugin emits `ContactBegan`, `ContactEnded`
 (`first`, `second`, `contact`) and `TriggerEntered`, `TriggerExited`
 (`sensor`, `visitor`, `contact`). Endpoints are `Entity?`; unbound bodies are
 `nil`. Use `plugin.entity?(hit.body)` to map query hits to entities.
+
+## Colliders on entities
+
+`Collider` is the authored collision shape: box, sphere, capsule, cylinder,
+cone, convex hull or triangle mesh, with an `offset`, `sensor?`, layer
+`category` and `mask`, a free-form `tag` and a material. It is the engine's
+one collision component: simulated bodies, triggers, raycasts and the
+movement queries of characters, cameras and agents all see it.
+
+```crystal
+world.spawn(Transform3D.new(position: V.new(4, 0, 0)), S::Collider.box(1, 2, 1))          # static wall
+world.spawn(Transform3D.new, S::Collider.capsule(0.4, 1.8), S::RigidBody.new(:kinematic)) # moved by the game
+world.spawn(Transform3D.new(position: V.new(0, 5, 0)), S::Collider.sphere(0.3), S::RigidBody.new(:dynamic))
+```
+
+| Body | Behaviour |
+| --- | --- |
+| No `RigidBody` | Static. Created at the entity's world transform; moved (teleported) when the entity moves. |
+| `RigidBody.new(:kinematic)` | Driven toward the entity's transform each step, pushing dynamic bodies. |
+| `RigidBody.new(:dynamic)` | Simulated. The plugin writes `Pose3D` so the entity's world transform matches the body; `Teleport` and `SetVelocity` apply. |
+
+Sizes are in the entity's local scene units and scale with its world
+transform. Changing the `Collider` or `RigidBody`, or the entity's scale,
+rebuilds the body. Bodies are visible to queries as soon as they exist.
+A sensor reports `TriggerEntered`/`TriggerExited` with the sensor entity.
+An entity takes a `Collider` or a `BodyDescription`, not both.
+
+The plugin also installs `Obstacles` as the World's
+`Garnet::Scene::Obstacles3D`, so `Scene::CollisionWorld3D` (used by
+`CharacterController3DPlugin`, `CameraFollow3DPlugin` and the
+`garnet-behaviors` agents) blocks movers with the physics colliders. Those
+queries are vertical columns (`Physics3D::World#resolve_column`), and
+colliders below a mover's feet plus `CollisionWorld3D#step_clearance` don't
+block it. Foliage avoids `Collider` footprints.
+
+### Scene documents
+
+`require "garnet-physics3d-scene/scene_data"` (it needs
+`garnet-scene-data`) registers `garnet.collider3d` (version 2) and
+`garnet.rigid_body3d`. When it's loaded, `SceneData::SchemaPlugin` and the
+editor register them, and `Garnet::DefaultPlugins` installs `Plugin`.
+`SchemaPlugin` registers them in worlds without `garnet-engine`. Version 1 `garnet.collider3d` values, from
+the former `Scene::Components::Collider3D`, load unchanged: `solid: false`
+becomes `sensor: true`.
 
 ## Several worlds
 
@@ -75,6 +121,10 @@ A `Space` was chosen over collision layers: layers would keep every room in
 one broadphase, spend a 32-bit category budget, and need masks threaded
 through every raycast and character move, while a separate world isolates a
 room completely and costs nothing while parked.
+
+`Plugin.new(simulate: false)` keeps bodies in step with their entities but
+never advances the worlds or writes poses. Editor previews of authored
+scenes use it, so queries and footprints work while nothing falls.
 
 Without an argument the plugin creates a world with the schedule's fixed step
 and `gravity:` and closes it with the plugin. Pass an existing world to
