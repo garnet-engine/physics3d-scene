@@ -20,6 +20,12 @@ jobs:
         with:
           crystal: 1.19.1
 
+      # garnet-scene-data (a development dependency, for the scene_data entry).
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfribidi-dev libtree-sitter-dev libunibreak-dev
+
       - name: Configure access to private garnet-engine shards
         env:
           GARNET_SHARDS_TOKEN: ${{ secrets.GARNET_SHARDS_TOKEN }}
@@ -35,11 +41,14 @@ jobs:
         run: CRYSTAL_PATH="src:$(crystal env CRYSTAL_PATH)" crystal spec
 
   windows:
+    # vcpkg is preinstalled on the runner; its binary cache is kept between runs.
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
     steps:
       - uses: actions/checkout@v4
 
@@ -56,6 +65,25 @@ jobs:
           fi
 
       - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install make
+        run: choco install make --no-progress -y
+
+      - uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-x64-windows-fribidi-libunibreak-tree-sitter-${{ github.run_id }}
+          restore-keys: vcpkg-x64-windows-fribidi-libunibreak-tree-sitter-
+
+      # garnet-scene-data (a development dependency, for the scene_data entry).
+      - name: Install fribidi, libunibreak, tree-sitter with vcpkg
+        run: |
+          mkdir -p vcpkg-cache
+          vcpkg_root="$(cygpath -u "$VCPKG_INSTALLATION_ROOT")"
+          "$vcpkg_root/vcpkg" install fribidi libunibreak tree-sitter --triplet x64-windows
+          installed="$vcpkg_root/installed/x64-windows"
+          echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH);$(cygpath -w "$installed/lib")" >> "$GITHUB_ENV"
+          cygpath -w "$installed/bin" >> "$GITHUB_PATH"
 
       # cmd, not Git Bash: garnet-physics3d's postinstall runs cargo, and
       # bash's /usr/bin/link.exe would shadow MSVC's linker.

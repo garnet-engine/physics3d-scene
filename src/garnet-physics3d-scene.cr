@@ -44,4 +44,7 @@ module Garnet::Physics3D::Scene
 end
 
 require "./simulation"
+require "./collider"
+require "./obstacles"
 require "./plugin"
+require "./colliders"

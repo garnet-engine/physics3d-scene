@@ -9,3 +9,7 @@ dependencies:
   garnet-scene:
     github: garnet-engine/scene
     branch: main
+development_dependencies:
+  garnet-scene-data:
+    github: garnet-engine/scene-data
+    branch: main
