@@ -91,8 +91,9 @@ block it. Foliage avoids `Collider` footprints.
 
 `require "garnet-physics3d-scene/scene_data"` (it needs
 `garnet-scene-data`) registers `garnet.collider3d` (version 2) and
-`garnet.rigid_body3d`. `Garnet::DefaultPlugins` installs `Plugin` and
-`SchemaPlugin` when it's loaded. Version 1 `garnet.collider3d` values, from
+`garnet.rigid_body3d`. When it's loaded, `SceneData::SchemaPlugin` and the
+editor register them, and `Garnet::DefaultPlugins` installs `Plugin`.
+`SchemaPlugin` registers them in worlds without `garnet-engine`. Version 1 `garnet.collider3d` values, from
 the former `Scene::Components::Collider3D`, load unchanged: `solid: false`
 becomes `sensor: true`.
 

@@ -5,8 +5,9 @@ module Garnet::Physics3D::Scene
   # Scene document schemas for physics colliders and rigid bodies.
   #
   # Require `garnet-physics3d-scene/scene_data` in a project that loads scene
-  # documents (it needs `garnet-scene-data`). `Garnet::DefaultPlugins` then
-  # installs `Plugin` and `SchemaPlugin`.
+  # documents (it needs `garnet-scene-data`). `SceneData::SchemaPlugin` and
+  # the editor then register these schemas, and `Garnet::DefaultPlugins`
+  # installs `Plugin`.
   module Authoring
     alias V = Garnet::Math::Vec3
 
