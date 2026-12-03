@@ -163,3 +163,20 @@ describe Garnet::Physics3D::Scene::Obstacles do
     world.close
   end
 end
+
+describe "Garnet::Physics3D::Scene::Plugin without simulation" do
+  it "keeps collider bodies in step with entities but never moves them" do
+    world = Garnet::World.new(fixed_seconds: 1_f32 / 60)
+    plugin = world.add_plugin(PS3::Plugin.new(simulate: false))
+    ball = world.spawn(at(0, 3, 0), PS3::Collider.sphere(0.5), PS3::RigidBody.new(:dynamic))
+    wall = world.spawn(at(0, 0, 0), PS3::Collider.box(1, 1, 1))
+    30.times { world.frame(1_f32 / 60) }
+    physics = world.resource(P3::World)
+    physics.tick.should eq(0)
+    ball[SC::Pose3D]?.should be_nil
+    wall << at(5, 0, 0)
+    world.frame(1_f32 / 60)
+    physics.position(body_of(plugin, wall)).x.should be_close(5_f32, 1e-5_f32)
+    world.close
+  end
+end

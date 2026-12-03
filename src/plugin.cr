@@ -77,12 +77,16 @@ module Garnet::Physics3D::Scene
   class Plugin
     include Garnet::Plugin
 
+    # Whether `#step` advances the worlds (see `#initialize`).
+    getter? simulate : Bool
+
     # Conversion from meters to scene units.
     getter units_per_meter : Float32
     @physics : World?
     @owns_physics : Bool
     @gravity : Vector
     @order : Int32
+    @simulate : Bool
     @entities = {} of Body => Garnet::Entity
     @bodies = Hash(Garnet::Entity, Body).new.compare_by_identity
     @owned = {} of Body => BodyDescription
@@ -94,8 +98,12 @@ module Garnet::Physics3D::Scene
     # Uses *physics* when given (borrowed; the caller closes it), otherwise
     # creates a world with the schedule's fixed step and *gravity*, closed with
     # the plugin. *order* positions the step among other fixed-update systems.
+    #
+    # With *simulate* false the plugin keeps bodies in step with their
+    # entities but never advances the worlds or writes poses, for previews of
+    # authored scenes that queries and footprints still see.
     def initialize(physics : World? = nil, *, units_per_meter : Number = 1_f32, @gravity : Vector = World::DEFAULT_GRAVITY,
-                   @order : Int32 = 0)
+                   @order : Int32 = 0, @simulate : Bool = true)
       @physics = physics
       @owns_physics = physics.nil?
       @units_per_meter = units_per_meter.to_f32
@@ -188,6 +196,7 @@ module Garnet::Physics3D::Scene
         end
       end
       sync_colliders(world)
+      return unless @simulate
       world.query(BodyBinding, has: {Teleport}) { |entity, _| apply_commands(world, entity) }
       world.query(BodyBinding, has: {SetVelocity}, without: {Teleport}) { |entity, _| apply_commands(world, entity) }
       world.query(Collider, has: {Teleport}) { |entity, _| apply_commands(world, entity) }

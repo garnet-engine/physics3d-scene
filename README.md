@@ -121,6 +121,10 @@ one broadphase, spend a 32-bit category budget, and need masks threaded
 through every raycast and character move, while a separate world isolates a
 room completely and costs nothing while parked.
 
+`Plugin.new(simulate: false)` keeps bodies in step with their entities but
+never advances the worlds or writes poses. Editor previews of authored
+scenes use it, so queries and footprints work while nothing falls.
+
 Without an argument the plugin creates a world with the schedule's fixed step
 and `gravity:` and closes it with the plugin. Pass an existing world to
 borrow it; its timestep must equal the schedule's.
