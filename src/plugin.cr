@@ -191,7 +191,7 @@ module Garnet::Physics3D::Scene
       world.add_resource(physics)
       world.add_resource(obstacles.as(Garnet::Scene::Obstacles3D))
       if (source = @mesh_points) && !world.resource?(MeshHulls)
-        world.add_resource(@mesh_hulls = MeshHulls.new(source))
+        @mesh_hulls = world.add_resource(MeshHulls.new(source))
       end
       world.on_add(BodyDescription) { |entity, description| create(entity, description) }
       world.on_remove(BodyDescription) { |entity, _| release_description(world, entity) }
