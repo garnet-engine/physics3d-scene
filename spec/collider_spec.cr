@@ -153,7 +153,10 @@ describe Garnet::Physics3D::Scene::Obstacles do
     collision.blocked?(world, 0_f32, 8_f32, 0.4_f32).should be_false
     resolved = collision.resolve_xz(world, V3.new(1.2_f32, 0_f32, 0_f32), 0.4_f32, ignore: hero)
     resolved.x.should be_close(1.4_f32, 0.01_f32)
-    # The cylinder's top is at y = 1: a mover standing at y = 2 passes over it.
+    # Height-blind by default: a mover standing above the cylinder is still pushed.
+    collision.resolve_xz(world, V3.new(1.2_f32, 2_f32, 0_f32), 0.4_f32, ignore: hero).x.should be_close(1.4_f32, 0.01_f32)
+    # With a step clearance, the cylinder's top (y = 1) is below a mover at y = 2.
+    collision.step_clearance = 0.25_f32
     collision.resolve_xz(world, V3.new(1.2_f32, 2_f32, 0_f32), 0.4_f32, ignore: hero).x.should eq(1.2_f32)
 
     snapshot = collision.snapshot(world)

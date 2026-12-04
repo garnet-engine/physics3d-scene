@@ -83,9 +83,9 @@ The plugin also installs `Obstacles` as the World's
 `Garnet::Scene::Obstacles3D`, so `Scene::CollisionWorld3D` (used by
 `CharacterController3DPlugin`, `CameraFollow3DPlugin` and the
 `garnet-behaviors` agents) blocks movers with the physics colliders. Those
-queries are vertical columns (`Physics3D::World#resolve_column`), and
-colliders below a mover's feet plus `CollisionWorld3D#step_clearance` don't
-block it. Foliage avoids `Collider` footprints.
+queries are vertical columns (`Physics3D::World#resolve_column`) and ignore
+height by default; with a `CollisionWorld3D#step_clearance`, colliders below
+a mover's feet plus that clearance don't block it. Foliage avoids `Collider` footprints.
 
 ### Scene documents
 
