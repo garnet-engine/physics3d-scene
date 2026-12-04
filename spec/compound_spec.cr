@@ -158,6 +158,25 @@ describe Garnet::Physics3D::Scene::MeshHulls do
     world.close
   end
 
+  it "installs a MeshHulls over the plugin's mesh_points and removes it on close" do
+    world = Garnet::World.new(fixed_seconds: 1_f32 / 60)
+    plugin = world.add_plugin(PS3::Plugin.new(mesh_points: ->(asset : String) { asset == "box.glb" ? cube(0.5_f32) : nil }))
+    hulls = world.resource(PS3::MeshHulls)
+    hulls.points?("box.glb").try(&.size).should eq(8)
+    rock = world.spawn(at(0, 0, 0), PS3::Collider.mesh_hull("box.glb"))
+    plugin.body?(rock).should_not be_nil
+    world.remove_plugin(PS3::Plugin)
+    world.resource?(PS3::MeshHulls).should be_nil
+
+    # A MeshHulls the game installed first is kept.
+    other = Garnet::World.new(fixed_seconds: 1_f32 / 60)
+    own = other.add_resource(PS3::MeshHulls.new(->(_asset : String) { nil.as(Array(V3)?) }))
+    other.add_plugin(PS3::Plugin.new(mesh_points: ->(_asset : String) { cube(1_f32).as(Array(V3)?) }))
+    other.resource(PS3::MeshHulls).should be(own)
+    other.close
+    world.close
+  end
+
   it "keeps a collider's own points over its mesh" do
     hulls = PS3::MeshHulls.new(->(_asset : String) { raise "not loaded" })
     PS3::Collider.convex_hull(cube(1_f32)).with_points(cube(2_f32)).points.should eq(cube(2_f32))

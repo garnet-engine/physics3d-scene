@@ -187,8 +187,9 @@ module Garnet::Physics3D::Scene
   # `nil` when it can't load the asset. Each asset is loaded once: its
   # points are reduced to the hull's vertices (`Physics3D.hull_points`) and
   # kept for the life of the resource, so many colliders on one mesh cost
-  # one load. `garnet-engine`'s `DefaultPlugins` installs one that reads
-  # glTF models from the project's asset roots.
+  # one load. `Plugin.new(mesh_points: ...)` installs one; `garnet-engine`'s
+  # `DefaultPlugins` passes a source reading glTF models from the project's
+  # asset roots.
   #
   # ```
   # world.add_resource(S::MeshHulls.new(->(asset : String) { load_positions(asset) }))

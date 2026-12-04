@@ -95,6 +95,7 @@ module Garnet::Physics3D::Scene
     @tracked = {} of Body => Garnet::Entity
     @body_worlds = {} of Body => World
     @obstacles : Obstacles?
+    @mesh_hulls : MeshHulls?
 
     # Uses *physics* when given (borrowed; the caller closes it), otherwise
     # creates a world with the schedule's fixed step and *gravity*, closed with
@@ -103,8 +104,12 @@ module Garnet::Physics3D::Scene
     # With *simulate* false the plugin keeps bodies in step with their
     # entities but never advances the worlds or writes poses, for previews of
     # authored scenes that queries and footprints still see.
+    #
+    # *mesh_points* loads a mesh asset's vertex positions for
+    # `Collider#mesh` hulls: the plugin installs a `MeshHulls` over it unless
+    # the world already has one.
     def initialize(physics : World? = nil, *, units_per_meter : Number = 1_f32, @gravity : Vector = World::DEFAULT_GRAVITY,
-                   @order : Int32 = 0, @simulate : Bool = true)
+                   @order : Int32 = 0, @simulate : Bool = true, @mesh_points : MeshHulls::Source? = nil)
       @physics = physics
       @owns_physics = physics.nil?
       @units_per_meter = units_per_meter.to_f32
@@ -185,6 +190,9 @@ module Garnet::Physics3D::Scene
       end
       world.add_resource(physics)
       world.add_resource(obstacles.as(Garnet::Scene::Obstacles3D))
+      if (source = @mesh_points) && !world.resource?(MeshHulls)
+        world.add_resource(@mesh_hulls = MeshHulls.new(source))
+      end
       world.on_add(BodyDescription) { |entity, description| create(entity, description) }
       world.on_remove(BodyDescription) { |entity, _| release_description(world, entity) }
       world.on_add(BodyBinding) { |entity, binding| attach(entity, binding.body) }
@@ -267,6 +275,10 @@ module Garnet::Physics3D::Scene
     def close(world : Garnet::World) : Nil
       close_colliders
       world.remove_resource(Garnet::Scene::Obstacles3D) if world.resource?(Garnet::Scene::Obstacles3D).same?(@obstacles)
+      if hulls = @mesh_hulls
+        world.remove_resource(MeshHulls) if world.resource?(MeshHulls).same?(hulls)
+        @mesh_hulls = nil
+      end
       @spaces.each_value { |space| space.close unless space.closed? }
       @spaces.clear
       @body_worlds.clear
