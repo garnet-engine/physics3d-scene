@@ -79,6 +79,48 @@ rebuilds the body. Bodies are visible to queries as soon as they exist.
 A sensor reports `TriggerEntered`/`TriggerExited` with the sensor entity.
 An entity takes a `Collider` or a `BodyDescription`, not both.
 
+### Several colliders, one body
+
+A `RigidBody` gathers the `Collider`s on its entity and on the entities
+beneath it (down to the next `RigidBody`) into one body. Each part sits at
+its entity's transform relative to the body's entity and keeps its own
+sensor flag, layers and material; the body's entity may have no `Collider`
+of its own.
+
+```crystal
+cart = world.spawn(Transform3D.new, S::RigidBody.new(:dynamic))
+world.spawn(Transform3D.new(position: V.new(0, 0.5, 0)), S::Collider.box(1, 0.5, 2), parent: cart)
+world.spawn(Transform3D.new(position: V.new(0, 0.5, 3)), S::Collider.sphere(1, sensor: true), parent: cart) # bumper sensor
+```
+
+`plugin.body?(part)` returns the shared body, and trigger events name the
+part's own entity (`plugin.entity?(body, contact.first_part)`). Adding,
+removing, editing, moving or re-parenting a part rebuilds the body; a
+dynamic body's children ride along with it. Colliders without a `RigidBody`
+above them stay separate static bodies.
+
+### Hulls from meshes
+
+`Collider.mesh_hull("props/rock.glb")` (in scene data, a Convex Hull with
+`mesh` set and no points) takes its hull from a mesh asset through the
+World's `MeshHulls` resource, which loads each asset once and keeps only
+the hull's vertices. `Garnet::DefaultPlugins` installs one reading glTF
+models from the project's asset roots. The hull is in the model's own
+space; the entity's transform scales and places it (a `Model3D`'s `scale`
+doesn't). A mesh that can't load leaves the collider without a body and
+logs a warning.
+
+### Trigger zones
+
+`TriggersPlugin` (from `garnet-physics3d-scene/scene_data`) runs authored
+`SceneData::TriggerZone`s on sensors: each zone gets a kinematic sensor
+shaped like it, `TriggerActor`s are seen through their own colliders (or a
+small probe when they have none), and the step's sensor transitions fire the
+zone's `on_enter`, `on_exit` and `on_interact` actions with the same rules as
+before (`once`, `actor_tag`, `enabled`, nearest zone for interaction).
+Transitions land in the `:update` after a fixed step. `Garnet::DefaultPlugins`
+installs it with `Plugin`.
+
 The plugin also installs `Obstacles` as the World's
 `Garnet::Scene::Obstacles3D`, so `Scene::CollisionWorld3D` (used by
 `CharacterController3DPlugin`, `CameraFollow3DPlugin` and the
@@ -86,6 +128,13 @@ The plugin also installs `Obstacles` as the World's
 queries are vertical columns (`Physics3D::World#resolve_column`) and ignore
 height by default; with a `CollisionWorld3D#step_clearance`, colliders below
 a mover's feet plus that clearance don't block it. Foliage avoids `Collider` footprints.
+
+With a step clearance, `CollisionWorld3D#move` (and so the character
+controller) moves an upright capsule through `Obstacles#move`, which runs
+Rapier's kinematic character controller (`Physics3D::World#move_shape`): it
+slides along walls, climbs slopes up to 45 degrees, steps onto colliders up
+to the clearance high and stands on them, and walks under colliders above
+its head. The character's own body (`ignore:`) and sensors don't block.
 
 ### Scene documents
 

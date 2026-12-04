@@ -40,6 +40,11 @@ module Garnet::Physics3D::Scene
       @[Garnet::SceneData::Property(label: "Triangle Indices")]
       getter indices : Array(Int32) = [] of Int32
 
+      # A mesh asset whose convex hull a Convex Hull shape uses when it has
+      # no points.
+      @[Garnet::SceneData::Property(asset: "model", label: "Hull Mesh")]
+      getter mesh : String? = nil
+
       @[Garnet::SceneData::Property(label: "Sensor")]
       getter? sensor : Bool = false
 
@@ -64,13 +69,13 @@ module Garnet::Physics3D::Scene
       def initialize(@shape = Collider::Shape::Box, @half_extents = V.new(1_f32, 1_f32, 1_f32), @radius = 1_f32,
                      @height = 2_f32, @offset = V.new, @points = [] of V, @indices = [] of Int32, @sensor = false,
                      @category = UInt32::MAX.to_i64, @mask = UInt32::MAX.to_i64, @tag = "", @friction = 0.5_f32,
-                     @restitution = 0_f32, @density = 1_f32)
+                     @restitution = 0_f32, @density = 1_f32, @mesh = nil)
       end
 
       def component : Collider
         Collider.new(shape, half_extents, radius, height, offset, points, indices.map(&.to_u32),
           sensor: sensor?, category: category, mask: mask, tag: tag, friction: friction,
-          restitution: restitution, density: density)
+          restitution: restitution, density: density, mesh: mesh || "")
       end
     end
 
@@ -82,7 +87,7 @@ module Garnet::Physics3D::Scene
 
     # The authored form of `RigidBody`.
     @[Garnet::SceneData::Component(id: "garnet.rigid_body3d", version: 1, label: "Rigid Body 3D", category: "Physics",
-      description: "Makes the entity's Collider 3D kinematic (follows the transform) or dynamic (simulated)")]
+      description: "Makes the entity's Collider 3D, and those on entities beneath it, one kinematic (follows the transform) or dynamic (simulated) body")]
     struct RigidBody3D
       include Garnet::SceneData::Authored
 
@@ -143,3 +148,5 @@ module Garnet::Physics3D::Scene
     end
   end
 end
+
+require "./triggers"
