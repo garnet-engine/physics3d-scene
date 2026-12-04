@@ -28,6 +28,31 @@ module Garnet::Physics3D::Scene
       {rx * @plugin.units_per_meter, rz * @plugin.units_per_meter}
     end
 
+    # Gap kept between a moving character and what it touches, in meters.
+    MARGIN = 0.01_f32
+
+    # Moves the character capsule with Rapier's kinematic character
+    # controller (`Physics3D::World#move_shape`): it slides along walls,
+    # climbs slopes up to 45 degrees, steps onto colliders up to *step*
+    # high, and, standing on a collider, follows it down within *step*.
+    # Sensors and *ignore*'s own body don't block. Returns the new feet
+    # position and whether they rest on a collider.
+    def move(world : Garnet::World, feet : Garnet::Math::Vec3, delta : Garnet::Math::Vec3, radius : Float32,
+             height : Float32, *, step : Float32, ignore : Garnet::Entity? = nil) : Tuple(Garnet::Math::Vec3, Bool)
+      physics, exclude = target(ignore)
+      meters = 1_f32 / @plugin.units_per_meter
+      r = radius * meters
+      half = {height * meters * 0.5_f32 - r, 0_f32}.max
+      lift = r + half + MARGIN
+      center = Vector.new(feet.x * meters, feet.y * meters + lift, feet.z * meters)
+      climb = step * meters
+      settings = CharacterSettings.new(margin: MARGIN, snap: climb, autostep_max_height: climb,
+        autostep_min_width: {r * 0.5_f32, MARGIN}.max)
+      moved = physics.move_shape(center, half, r, delta * meters, settings, exclude: exclude)
+      after = center + moved.translation
+      {Garnet::Math::Vec3.new(after.x, after.y - lift, after.z) * @plugin.units_per_meter, moved.grounded?}
+    end
+
     def footprints(world : Garnet::World) : Array(Garnet::Scene::Footprint3D)
       found = [] of Garnet::Scene::Footprint3D
       @plugin.each_collider do |_, collider, matrix|

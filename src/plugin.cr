@@ -47,8 +47,8 @@ module Garnet::Physics3D::Scene
 
   define_transition_event ContactBegan, "Emitted when two bodies start touching.", first, second
   define_transition_event ContactEnded, "Emitted when two bodies stop touching.", first, second
-  define_transition_event TriggerEntered, "Emitted when a body starts overlapping a sensor.", sensor, visitor
-  define_transition_event TriggerExited, "Emitted when a body stops overlapping a sensor.", sensor, visitor
+  define_transition_event TriggerEntered, "Emitted when a body starts overlapping a sensor. The endpoints are the collider entities involved: for a body made of several `Collider`s, the part's own entity.", sensor, visitor
+  define_transition_event TriggerExited, "Emitted when a body stops overlapping a sensor, naming the same entities as `TriggerEntered`.", sensor, visitor
 
   # Simulates 3D physics for a `Garnet::World`.
   #
@@ -92,8 +92,10 @@ module Garnet::Physics3D::Scene
     @owned = {} of Body => BodyDescription
     @retired = {} of Body => Garnet::Entity
     @spaces = Hash(Garnet::Entity, World).new.compare_by_identity
+    @tracked = {} of Body => Garnet::Entity
     @body_worlds = {} of Body => World
     @obstacles : Obstacles?
+    @mesh_hulls : MeshHulls?
 
     # Uses *physics* when given (borrowed; the caller closes it), otherwise
     # creates a world with the schedule's fixed step and *gravity*, closed with
@@ -102,8 +104,12 @@ module Garnet::Physics3D::Scene
     # With *simulate* false the plugin keeps bodies in step with their
     # entities but never advances the worlds or writes poses, for previews of
     # authored scenes that queries and footprints still see.
+    #
+    # *mesh_points* loads a mesh asset's vertex positions for
+    # `Collider#mesh` hulls: the plugin installs a `MeshHulls` over it unless
+    # the world already has one.
     def initialize(physics : World? = nil, *, units_per_meter : Number = 1_f32, @gravity : Vector = World::DEFAULT_GRAVITY,
-                   @order : Int32 = 0, @simulate : Bool = true)
+                   @order : Int32 = 0, @simulate : Bool = true, @mesh_points : MeshHulls::Source? = nil)
       @physics = physics
       @owns_physics = physics.nil?
       @units_per_meter = units_per_meter.to_f32
@@ -153,7 +159,23 @@ module Garnet::Physics3D::Scene
 
     # Returns the entity bound to *body*, or `nil`.
     def entity?(body : Body) : Garnet::Entity?
-      @entities[body]?
+      @entities[body]? || @tracked[body]?
+    end
+
+    # Reports *body*, created by other code in one of the plugin's worlds,
+    # as *entity* in contact and trigger events, without binding it: the
+    # plugin neither moves it nor removes it. Use it for helper bodies such
+    # as trigger volumes. `#untrack` stops.
+    def track(body : Body, entity : Garnet::Entity) : Nil
+      @tracked[body] = entity
+    end
+
+    # Stops reporting *body* (see `#track`). Transitions ending in the next
+    # step still name its entity.
+    def untrack(body : Body) : Nil
+      if entity = @tracked.delete(body)
+        @retired[body] = entity
+      end
     end
 
     # Reports whether the plugin created *body* from a `BodyDescription`.
@@ -168,6 +190,9 @@ module Garnet::Physics3D::Scene
       end
       world.add_resource(physics)
       world.add_resource(obstacles.as(Garnet::Scene::Obstacles3D))
+      if (source = @mesh_points) && !world.resource?(MeshHulls)
+        @mesh_hulls = world.add_resource(MeshHulls.new(source))
+      end
       world.on_add(BodyDescription) { |entity, description| create(entity, description) }
       world.on_remove(BodyDescription) { |entity, _| release_description(world, entity) }
       world.on_add(BodyBinding) { |entity, binding| attach(entity, binding.body) }
@@ -222,6 +247,7 @@ module Garnet::Physics3D::Scene
       write_collider_poses
       stepped.each { |simulated| emit_transitions(world, simulated) }
       @retired.clear
+      @retired_parts.clear
     end
 
     private def emit_transitions(world : Garnet::World, physics : World) : Nil
@@ -235,7 +261,8 @@ module Garnet::Physics3D::Scene
         end
       end
       physics.each_trigger do |contact|
-        sensor, visitor = endpoint(contact.first), endpoint(contact.second)
+        sensor = endpoint(contact.first, contact.first_part)
+        visitor = endpoint(contact.second, contact.second_part)
         next unless sensor || visitor
         if contact.began?
           world.emit(TriggerEntered.new(sensor, visitor, contact))
@@ -248,6 +275,10 @@ module Garnet::Physics3D::Scene
     def close(world : Garnet::World) : Nil
       close_colliders
       world.remove_resource(Garnet::Scene::Obstacles3D) if world.resource?(Garnet::Scene::Obstacles3D).same?(@obstacles)
+      if hulls = @mesh_hulls
+        world.remove_resource(MeshHulls) if world.resource?(MeshHulls).same?(hulls)
+        @mesh_hulls = nil
+      end
       @spaces.each_value { |space| space.close unless space.closed? }
       @spaces.clear
       @body_worlds.clear
@@ -259,6 +290,7 @@ module Garnet::Physics3D::Scene
       @owned.clear
       @entities.clear
       @bodies.clear
+      @tracked.clear
       @retired.clear
       @physics = nil if @owns_physics
     end
@@ -301,7 +333,13 @@ module Garnet::Physics3D::Scene
     end
 
     private def endpoint(body : Body) : Garnet::Entity?
-      @entities[body]? || @retired[body]?
+      @entities[body]? || @tracked[body]? || @retired[body]?
+    end
+
+    # The collider entity of part *number* of *body*: a `Collider` part's
+    # own entity, otherwise the body's.
+    private def endpoint(body : Body, number : UInt32) : Garnet::Entity?
+      @part_entities[{body, number}]? || @retired_parts[{body, number}]? || endpoint(body)
     end
 
     private def create(entity : Garnet::Entity, description : BodyDescription) : Nil
