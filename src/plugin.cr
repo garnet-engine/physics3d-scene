@@ -49,6 +49,15 @@ module Garnet::Physics3D::Scene
   define_transition_event ContactEnded, "Emitted when two bodies stop touching.", first, second
   define_transition_event TriggerEntered, "Emitted when a body starts overlapping a sensor. The endpoints are the collider entities involved: for a body made of several `Collider`s, the part's own entity.", sensor, visitor
   define_transition_event TriggerExited, "Emitted when a body stops overlapping a sensor, naming the same entities as `TriggerEntered`.", sensor, visitor
+  define_transition_event ImpactOccurred, "Emitted when a contact exceeds a body's configured impact threshold (`Physics3D::World#impact_threshold`).", first, second
+
+  # Emitted when a breakable joint snaps during a physics step (`Physics3D::World#broken_joints`).
+  struct JointBroken
+    getter joint : Joint
+
+    def initialize(@joint : Joint)
+    end
+  end
 
   # Simulates 3D physics for a `Garnet::World`.
   #
@@ -269,6 +278,14 @@ module Garnet::Physics3D::Scene
         else
           world.emit(TriggerExited.new(sensor, visitor, contact))
         end
+      end
+      physics.impacts.each do |impact|
+        first, second = endpoint(impact.first), endpoint(impact.second)
+        next unless first || second
+        world.emit(ImpactOccurred.new(first, second, impact))
+      end
+      physics.broken_joints.each do |joint|
+        world.emit(JointBroken.new(joint))
       end
     end
 

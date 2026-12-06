@@ -171,4 +171,34 @@ describe Garnet::Physics3D::Scene::Plugin do
     world.close
     plugin.spaces.should be_empty
   end
+
+  it "emits ImpactOccurred and JointBroken ECS events during physics steps" do
+    world = Garnet::World.new
+    plugin = PS3::Plugin.new
+    world.add_plugin(plugin)
+
+    floor = world.spawn(PS3::BodyDescription.new(:static, V3.new(0_f32, -0.5_f32, 0_f32),
+      [Garnet::Physics3D::ColliderPart.new(:box, V3.new(5_f32, 0.5_f32, 5_f32))]))
+    drop = world.spawn(PS3::BodyDescription.new(:dynamic, V3.new(0_f32, 4_f32, 0_f32),
+      [Garnet::Physics3D::ColliderPart.new(:sphere, V3.new(0.5_f32, 0_f32, 0_f32))]))
+    anchor = world.spawn(PS3::BodyDescription.new(:static, V3.new(3_f32, 3_f32, 0_f32),
+      [Garnet::Physics3D::ColliderPart.new(:box, V3.new(0.25_f32, 0.25_f32, 0.25_f32))]))
+    weight = world.spawn(PS3::BodyDescription.new(:dynamic, V3.new(3_f32, 2_f32, 0_f32),
+      [Garnet::Physics3D::ColliderPart.new(:box, V3.new(0.5_f32, 0.5_f32, 0.5_f32))]))
+
+    drop_body = plugin.body?(drop).not_nil!
+    plugin.physics.impact_threshold(drop_body, 0.01_f32)
+    joint = plugin.physics.fixed_joint(plugin.body?(anchor).not_nil!, plugin.body?(weight).not_nil!,
+      first_anchor: V3.new(0_f32, -0.5_f32, 0_f32), second_anchor: V3.new(0_f32, 0.5_f32, 0_f32), break_impulse: 0.001_f32)
+
+    impacts = [] of PS3::ImpactOccurred
+    broken = [] of PS3::JointBroken
+    world.on_event(PS3::ImpactOccurred) { |event| impacts << event }
+    world.on_event(PS3::JointBroken) { |event| broken << event }
+
+    90.times { world.frame(1_f32 / 60) }
+    impacts.any? { |event| event.involves?(drop) && event.involves?(floor) }.should be_true
+    broken.any? { |event| event.joint == joint }.should be_true
+    world.close
+  end
 end
